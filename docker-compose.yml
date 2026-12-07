@@ -1,0 +1,70 @@
+# Local Gitea, Actions runner, and the built-in container registry.
+# The web UI and registry are on 127.0.0.1:3030 because 3000 is already in use.
+# Job containers join the `gitea` network so checkout can reach http://gitea:3000.
+# Docker pushes use 127.0.0.1:3030, which Docker Desktop forwards to this host
+# and already treats as an insecure HTTP registry.
+
+name: gitea
+
+networks:
+  internal:
+    name: gitea
+
+services:
+  gitea:
+    image: docker.gitea.com/gitea:28.4.0
+    container_name: gitea
+    restart: unless-stopped
+    environment:
+      USER_UID: "1000"
+      USER_GID: "1000"
+      GITEA__database__DB_TYPE: sqlite3
+      GITEA__database__PATH: /data/gitea/gitea.db
+      GITEA__security__INSTALL_LOCK: "true"
+      GITEA__server__DOMAIN: 127.0.0.1
+      GITEA__server__ROOT_URL: http://127.0.0.1:3030/
+      GITEA__server__HTTP_PORT: "3000"
+      GITEA__server__PUBLIC_URL_DETECTION: auto
+      GITEA__server__SSH_DOMAIN: 127.0.0.1
+      GITEA__server__SSH_PORT: "2222"
+      GITEA__server__SSH_LISTEN_PORT: "22"
+      # The image already runs OpenSSH on port 22. Gitea's own SSH server would bind the same port and exit.
+      GITEA__server__START_SSH_SERVER: "false"
+      GITEA__server__DISABLE_SSH: "false"
+      GITEA__service__DISABLE_REGISTRATION: "true"
+      GITEA__packages__ENABLED: "true"
+      GITEA__actions__ENABLED: "true"
+      GITEA_RUNNER_REGISTRATION_TOKEN: ${GITEA_RUNNER_REGISTRATION_TOKEN}
+    ports:
+      - "127.0.0.1:3030:3000"
+      - "127.0.0.1:2222:22"
+    volumes:
+      - ./data/gitea:/data
+      - /etc/localtime:/etc/localtime:ro
+    networks:
+      - internal
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:3000/api/healthz"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 20s
+
+  runner:
+    image: docker.io/gitea/runner:5
+    container_name: gitea-runner
+    restart: unless-stopped
+    depends_on:
+      gitea:
+        condition: service_healthy
+    environment:
+      CONFIG_FILE: /config.yaml
+      GITEA_INSTANCE_URL: http://gitea:3000
+      GITEA_RUNNER_REGISTRATION_TOKEN: ${GITEA_RUNNER_REGISTRATION_TOKEN}
+      GITEA_RUNNER_NAME: local
+    volumes:
+      - ./data/runner:/data
+      - ./runner/config.yaml:/config.yaml:ro
+      - /var/run/docker.sock:/var/run/docker.sock
+    networks:
+      - internal

@@ -1,0 +1,15 @@
+name: publish
+on:
+  push:
+    branches: [main]
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Publish to the Gitea registry
+        run: |
+          echo "${{ secrets.REGISTRY_TOKEN }}" | docker login 127.0.0.1:3030 -u "${{ gitea.actor }}" --password-stdin
+          docker build -t "127.0.0.1:3030/${{ gitea.repository }}:${{ gitea.sha }}" .
+          docker push "127.0.0.1:3030/${{ gitea.repository }}:${{ gitea.sha }}"
